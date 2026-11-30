@@ -56,7 +56,7 @@ def feedback_for_frames(path: Path, frames, check):
         "events": events, "handedness": handedness, "mock_events": False,
         "sequence_features": evaluate_sequence_features(frames, load_stats(data / "pro_sequence_stats.json")),
     }
-    evaluate_swing_motion(analysis, load_stats(data / "pro_motion_stats.json"),
+    evaluate_swing_motion(analysis, load_stats(reference / "pro_motion_stats.json"),
                           load_stats(reference / "pro_dynamics_stats.json"))
     feedback = build_app_payload(analysis)
     feedback["meta"]["pose_refiner"] = {
