@@ -381,7 +381,19 @@ pixi run --locked python -m pipeline.compute_reliability_stats --raw-csv data/re
 pixi run --locked python -m pipeline.compute_dynamics_stats --raw-csv data/refined/pro_feature_raw.csv --output-json data/refined/pro_dynamics_stats.json
 ```
 
-모션 통계, 대표 스켈레톤, 템포 통계는 다시 만들지 않았습니다.
+모션 통계(어깨·골반 회전, X-factor, 머리 이동 등)도 새 모델로 다시 만들었습니다. 분석이 사용자 영상에서 `--pose-refiner`로 어깨 좌표를 새 모델 값으로 덮어쓰므로, 기준도 같은 방식으로 재야 합니다. 추적과 보정을 분석과 같게 거치는 `pipeline.extract_pro_landmarks_tracked`로 이벤트별 좌표를 뽑고 `compute_motion_stats`에 넣습니다. `--reference refined`는 `data/refined/pro_motion_stats.json`을 읽고(없으면 오류), `legacy`와 `tracked`는 `data/pro_motion_stats.json`을 그대로 읽습니다.
+
+```powershell
+pixi run --locked python -m pipeline.extract_pro_landmarks_tracked --events-table data/pro_feature_raw_tracked.csv --refiner-cache outputs/refined_pro/refiner_cache.json --output outputs/refined_pro/pro_landmarks_raw.csv
+pixi run --locked python -m pipeline.compute_motion_stats --landmarks-csv outputs/refined_pro/pro_landmarks_raw.csv --output-json data/refined/pro_motion_stats.json
+```
+
+| 지표 | 기존(`data/`) 중앙값 | 새 기준(`data/refined`) 중앙값 |
+|---|---|---|
+| 어깨 회전 | 63.6° | 75.5° |
+| X-factor | 19.9° | 34.6° |
+
+추적만 하고 보정하지 않은 통계는 기존 값과 거의 같았습니다. 즉 변화는 전부 새 모델의 어깨 위치에서 옵니다. 새 모델 어깨는 Top에서 어깨 폭을 더 좁게 잡아 회전이 크게 나옵니다. 손으로 찍은 어깨 라벨(어드레스·Top 모두 있는 영상 48개)에서 어깨 폭 비율로 근사한 회전은 라벨 55.2°, MediaPipe 53.8°, 새 모델 74.2°입니다. 라벨 점과 모델 어깨의 기준 차이일 수 있어 이 차이를 오차로 단정하지 않고, 어깨 좌표는 새 모델 값을 기준으로 삼기로 했습니다. 사용자와 프로 기준이 같은 좌표로 계산되는 현재 구성을 유지합니다. 대표 스켈레톤과 템포 통계는 다시 만들지 않았습니다(템포는 이벤트 프레임 번호만 써서 모델과 무관합니다).
 
 | 항목 | 기존(`data/tracked`) | 새 기준(`data/refined`) |
 |---|---|---|
@@ -396,19 +408,20 @@ pixi run --locked python -m pipeline.compute_dynamics_stats --raw-csv data/refin
 
 ### 섀도 비교 (라벨된 영상 50개, 정답 없음)
 
-같은 영상을 기본 경로와 새 경로로 분석해 `feedback_app.json`을 비교했습니다(`pipeline.shadow_compare`). 두 조합을 봤습니다.
+같은 영상을 기본 경로(MediaPipe, 기존 통계)와 새 경로(`--pose-refiner golfpose --reference refined`, 동작 지표 통계까지 새 기준)로 현재 코드(PR #9 점수식: 프로 범위 안 100점)에서 분석해 `feedback_app.json`을 비교했습니다(`pipeline.shadow_compare`). 점수식은 바꾸지 않았습니다. 새 경로 50편 모두 보정이 적용됐고(`pose_refiner.status` 실패 0건), 기본 경로도 같은 코드로 다시 돌렸습니다.
 
-| | 새 모델 + 기존 통계(legacy) | 새 모델 + 새 통계(refined) |
+| | 기본 경로 | 새 경로 |
 |---|---|---|
-| 평가 불가 특징 | 92 → 29 | 92 → 29 |
-| 신뢰도 낮음→보통 | 8편 | 8편 |
-| 점수 변화 중앙값(범위) | -0.4 (-1.9 ~ +3.2) | -2.5 (-4.7 ~ +1.2) |
-| 프로 범위 안 항목 평균 | 32.4 → 30.8 | 32.4 → 24.9 |
-| 채점 항목 수 평균 | 38.1 → 38.1 | 38.1 → 41.9 |
-| 이슈 카드 / 칭찬 카드 바뀐 영상 | 38 / 33 | 37 / 33 |
-| 상태 변경 | 4편 | 4편 |
+| 앱 점수 중앙값 (하위 10% / 상위 10%) | 92.5 (77 / 97) | 86.0 (65 / 93) |
+| 영상별 점수 변화 중앙값(범위) | | -6.0 (-23 ~ +31) |
+| 신뢰도 낮음 영상 수 | 14 | 6 (8편이 낮음→보통) |
+| "측정 불가 많음" 안내 영상 수 | 9 | 1 |
+| 이슈 카드 (우선/조정/재확인) | 123 (81/8/34) | 119 (80/10/29) |
+| 영상당 칭찬 카드 | 3.4 | 2.4 |
+| 이슈 카드 / 칭찬 카드가 바뀐 영상 | | 34 / 44 |
+| 상태 변경 | | 4편 (이슈 있음→없음 2, 없음→있음 2) |
 
-새 통계는 분포가 좁아져서 채점이 더 엄격해지고 점수가 약 2.5점 내려갑니다. 정답이 없는 비교라 "내려간 점수가 더 정확하다"고 말할 수는 없습니다. 앱 점수 환산(`SCORE_PER_Z`, 임시 `STATUS_CUTS`)은 이전 분포에 맞춘 값이라, 새 통계를 쓰려면 이 값을 다시 정해야 합니다.
+새 경로는 점수가 중앙값 6점 내려가고 신뢰도 낮음이 줄어듭니다. 새 모델이 더 많은 항목을 평가하게 된 영향이 섞여 있어서, 정답이 없는 이 비교만으로는 "내려간 점수가 더 정확하다"고 말할 수 없습니다. 앱 점수 환산(`SCORE_POINTS`, 임시 `STATUS_CUTS`)은 이전 분포에 맞춘 값이라, 새 통계를 쓰려면 코치 평가로 다시 정해야 합니다. 이전 판의 표(새 모델+기존 통계 조합)는 점수식이 바뀌기 전 값이라 지웠고, 그 조합은 다시 재지 않았습니다. PR #9 이전 점수식으로 잰 값(중앙값 86.0→78.5)은 이 표로 대체했습니다. 판정 비율이 새 통계에서도 유지되는지는 `pipeline.score_baseline`과 `data/score_baseline.json`으로 확인합니다(프로 풀을 자기 통계로 채점한 비율이 기존·새 기준에서 2%p 안으로 같음, 동작 지표는 약 5%p 차이로 이 검사에 포함하지 않음).
 
 ## 한계
 
