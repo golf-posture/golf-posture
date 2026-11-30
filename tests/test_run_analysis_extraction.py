@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from pipeline.run_analysis import effective_extraction, resolve_stats_path
+from pipeline.run_analysis import effective_extraction, resolve_motion_stats_path, resolve_stats_path
 
 
 class TestEffectiveExtraction:
@@ -21,6 +21,20 @@ class TestEffectiveExtraction:
     @pytest.mark.parametrize("backend", ["mediapipe", "yolopose", "auto", "hybrid"])
     def test_static_is_always_static(self, backend):
         assert effective_extraction("static", backend) == ("static", None)
+
+
+class TestResolveMotionStatsPath:
+    """Motion stats exist for the legacy set and the refined set; tracked has none and keeps using the legacy file."""
+
+    def test_explicit_value_always_wins(self):
+        assert resolve_motion_stats_path("custom/m.json", "refined") == Path("custom/m.json")
+
+    @pytest.mark.parametrize("reference", ["legacy", "tracked"])
+    def test_legacy_and_tracked_read_the_legacy_file(self, reference):
+        assert resolve_motion_stats_path(None, reference) == Path("data/pro_motion_stats.json")
+
+    def test_refined_reads_the_refined_file(self):
+        assert resolve_motion_stats_path(None, "refined") == Path("data/refined/pro_motion_stats.json")
 
 
 class TestResolveStatsPath:

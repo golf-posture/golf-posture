@@ -148,8 +148,9 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument(
         "--motion-stats",
-        default="data/pro_motion_stats.json",
-        help="Optional pro stats JSON for landmark-based motion metrics (turn, head, weight shift...).",
+        default=None,
+        help="Optional pro stats JSON for landmark-based motion metrics (turn, head, weight shift...). "
+        "Default: data/refined/pro_motion_stats.json with --reference refined, else data/pro_motion_stats.json.",
     )
     parser.add_argument(
         "--sequence-stats",
@@ -324,6 +325,18 @@ def resolve_stats_path(value: str | None, reference: str, filename: str) -> Path
     if value:
         return Path(value)
     return Path(STATS_DIRS.get(reference, LEGACY_STATS_DIR)) / filename
+
+
+def resolve_motion_stats_path(value: str | None, reference: str) -> Path:
+    """Motion-metric stats: the refined set has its own file; legacy and tracked share the legacy one.
+
+    Motion metrics read shoulder/hip/nose positions, and the refiner replaces the shoulders, so the refined
+    reference must be graded against stats measured the same way.
+    """
+    if value:
+        return Path(value)
+    directory = REFINED_STATS_DIR if reference == "refined" else LEGACY_STATS_DIR
+    return Path(directory) / "pro_motion_stats.json"
 
 
 def video_frame_count(video_path: Path) -> int:
@@ -1217,6 +1230,14 @@ def run(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
             "docs/pose_benchmark.md), or run with --reference legacy."
         )
 
+    motion_stats_path = resolve_motion_stats_path(args.motion_stats, args.reference)
+    if args.reference == "refined" and not args.motion_stats and not motion_stats_path.exists():
+        result["errors"].append(
+            f"Refined motion stats not found: {motion_stats_path}. Build them with "
+            "pipeline.extract_pro_landmarks_tracked and pipeline.compute_motion_stats (docs/pose_benchmark.md), "
+            "or run with --reference legacy."
+        )
+
     tracked_events = None
     if extraction == "tracked":
         try:
@@ -1369,7 +1390,7 @@ def run(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
     result["pose_backend_comparison"]["selected_backend"] = selected_backend
     result["pose_backend_comparison"]["selection_reason"] = reason
 
-    motion_stats = load_optional_stats(Path(args.motion_stats))
+    motion_stats = load_optional_stats(motion_stats_path)
     evaluate_swing_motion(result, motion_stats, dynamics_stats)
     return result, 0
 
